@@ -1,6 +1,6 @@
 import type { Reward, Save } from '../game/progress';
 import type { Rng } from '../game/rng';
-import type { RoundResult } from '../game/round';
+import type { Grade, RoundResult } from '../game/round';
 import type { Level } from '../game/types';
 import type { Fx } from './fx';
 import type { Sound } from './sound';
@@ -22,7 +22,7 @@ export interface App {
   persist(): void;
 }
 
-export interface SessionEntry {
+interface SessionEntry {
   level: Level;
   result: RoundResult;
   reward: Reward;
@@ -37,7 +37,7 @@ export interface Session {
   startLevel: number;
 }
 
-export const GRADE_COLOR: Record<string, string> = {
+export const GRADE_COLOR: Record<Grade, string> = {
   S: '#f0abfc',
   A: '#a3e635',
   B: '#5eead4',

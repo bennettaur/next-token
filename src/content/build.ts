@@ -1,7 +1,7 @@
 import type { ConceptNode, Level, NodeId, PromptToken, Relevance, Slot } from '../game/types';
 
-export type NodeSpec = [label: string, rel: Relevance, links?: string];
-export type SlotSpec = [best: string, needs: string, ok: string, bad1: string, bad2: string];
+type NodeSpec = [label: string, rel: Relevance, links?: string];
+type SlotSpec = [best: string, needs: string, ok: string, bad1: string, bad2: string];
 
 const words = (s: string | undefined) => (s ? s.split(/\s+/).filter(Boolean) : []);
 

@@ -19,13 +19,13 @@ export type Speed = 'perfect' | 'great' | 'good' | 'slow';
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D' | 'F';
 export type TokenQuality = 'best' | 'ok' | 'bad';
 
-export interface ContextEntry {
+interface ContextEntry {
   label: string;
   node: NodeId | null;
   kind: 'seed' | 'filler' | 'thought' | 'tool';
 }
 
-export interface ThinkOption {
+interface ThinkOption {
   node: NodeId;
   label: string;
   hinted: boolean;
@@ -48,7 +48,6 @@ export interface Outcome {
   speed: Speed;
   points: number;
   combo: number;
-  label: string;
 }
 
 export interface RoundResult {
@@ -64,13 +63,13 @@ export interface RoundResult {
   missed: string[];
   /** Context entries that did nothing for the answer. */
   wasted: string[];
-  timeLeftMs: number;
 }
 
 const SPEED_MULT: Record<Speed, number> = { perfect: 1.5, great: 1.2, good: 1, slow: 0.7 };
 // Reaction time limits in ms for perfect, great and good. Output tokens take longer to read.
-const THINK_SPEED = [900, 1700, 3000];
-const GEN_SPEED = [1500, 2600, 4200];
+const THINK_SPEED_LIMITS_MS = [900, 1700, 3000];
+const GEN_SPEED_LIMITS_MS = [1500, 2600, 4200];
+const SPEEDS: Speed[] = ['perfect', 'great', 'good'];
 // Thinking stops while this much time per answer step is still on the clock.
 const RESERVE_PER_SLOT_MS = 1500;
 const TIME_BONUS_PER_SEC = 15;
@@ -78,6 +77,7 @@ const TIME_BONUS_PER_SEC = 15;
 const POINTS = { key: 100, related: 50, noise: -50, best: 150, ok: 40, bad: -80 };
 const QUALITY: Record<OutputToken['quality'], number> = { best: 1, ok: 0.4, bad: 0, timeout: 0 };
 
+/** quality is 0 to 1, rounded to three decimals. */
 export function gradeFor(quality: number, hallucinations: number): Grade {
   let grade: Grade = 'F';
   if (quality >= 0.999) grade = 'S';
@@ -130,7 +130,8 @@ export class Round {
     if (this.phase !== 'load' || !this.level.prompt[index]) return;
     const at = this.loaded.indexOf(index);
     if (at >= 0) this.loaded.splice(at, 1);
-    else if (this.loaded.length < this.cfg.capacity) this.loaded.push(index);
+    // One slot always stays free, so there is room for at least one thought.
+    else if (this.loaded.length < this.cfg.capacity - 1) this.loaded.push(index);
     else return;
     this.rev++;
   }
@@ -149,7 +150,7 @@ export class Round {
     this.context.push({ label: node.label, node: node.id, kind: 'thought' });
     this.active.add(node.id);
     const kind = node.rel === 2 ? 'key' : node.rel === 1 ? 'related' : 'noise';
-    const outcome = this.settle(kind, THINK_SPEED, node.label);
+    const outcome = this.settle(kind, THINK_SPEED_LIMITS_MS);
     this.dealThink();
     return outcome;
   }
@@ -165,7 +166,10 @@ export class Round {
     this.toolsLeft--;
     this.context.push({ label: node.label, node: id, kind: 'tool' });
     this.active.add(id);
+    // Searching must not reset the reaction timer, or it would double as a free speed bonus.
+    const elapsed = this.beatMs;
     this.dealThink();
+    if (this.phase === 'think') this.beatMs = elapsed;
     return node.label;
   }
 
@@ -177,7 +181,7 @@ export class Round {
     const option = this.phase === 'generate' ? this.genOptions[lane] : null;
     if (!option || option.quality === 'locked') return null;
     this.output.push({ text: option.text, quality: option.quality });
-    const outcome = this.settle(option.quality, GEN_SPEED, option.text);
+    const outcome = this.settle(option.quality, GEN_SPEED_LIMITS_MS);
     if (this.output.length >= this.level.answer.length) this.finish();
     else this.dealGenerate();
     return outcome;
@@ -202,7 +206,9 @@ export class Round {
 
   result(): RoundResult {
     const slots = this.level.answer;
-    const quality = this.output.reduce((sum, t) => sum + QUALITY[t.quality], 0) / slots.length;
+    const total = this.output.reduce((sum, t) => sum + QUALITY[t.quality], 0);
+    // Rounded so float error cannot push an answer just under a grade boundary.
+    const quality = Math.round((total / slots.length) * 1000) / 1000;
     const hallucinations = this.output.filter((t) => t.quality === 'bad').length;
     const grade = gradeFor(quality, hallucinations);
     const earnsBonus = grade === 'S' || grade === 'A' || grade === 'B';
@@ -227,7 +233,6 @@ export class Round {
       hallucinations,
       missed: [...missed],
       wasted,
-      timeLeftMs: this.timeLeft,
     };
   }
 
@@ -308,26 +313,20 @@ export class Round {
     this.genOptions = Array.from({ length: LANES }, (_, lane) => lanes[lane] ?? null);
   }
 
-  private settle(kind: Outcome['kind'], limits: number[], label: string): Outcome {
-    const speed: Speed =
-      this.beatMs <= limits[0]
-        ? 'perfect'
-        : this.beatMs <= limits[1]
-          ? 'great'
-          : this.beatMs <= limits[2]
-            ? 'good'
-            : 'slow';
+  private settle(kind: Outcome['kind'], limitsMs: number[]): Outcome {
+    const speed = SPEEDS[limitsMs.findIndex((limit) => this.beatMs <= limit)] ?? 'slow';
     let points = POINTS[kind];
     if (kind === 'noise' || kind === 'bad') {
       this.combo = 0;
     } else if (kind !== 'ok') {
+      // A vague token skips this branch: it neither grows nor breaks the combo, and earns flat points.
       this.combo++;
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       const comboMult = Math.min(1 + this.combo * 0.1, 3);
       points = Math.round(points * comboMult * SPEED_MULT[speed]);
     }
     this.score = Math.max(0, this.score + points);
-    return { kind, speed, points, combo: this.combo, label };
+    return { kind, speed, points, combo: this.combo };
   }
 
   private finish(): void {

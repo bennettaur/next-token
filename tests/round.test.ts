@@ -37,8 +37,8 @@ function say(round: Round, quality: string) {
 }
 
 describe('Round', () => {
-  it('loads prompt words up to the context size', () => {
-    const round = start({ capacity: 2 });
+  it('loads prompt words but keeps one context slot free for thinking', () => {
+    const round = start({ capacity: 3 });
     round.toggleToken(0);
     round.toggleToken(3);
     round.toggleToken(4);
@@ -149,9 +149,98 @@ describe('Round', () => {
   });
 });
 
-describe('gradeFor', () => {
+describe('combo', () => {
+  it('survives a vague token and resets on a wrong one', () => {
+    const round = start();
+    round.toggleToken(3);
+    round.toggleToken(4);
+    round.startThinking();
+    think(round, 'sunlight');
+    think(round, 'wavelength');
+    expect(say(round, 'ok')).toMatchObject({ combo: 2, points: 40 });
+    expect(say(round, 'bad')).toMatchObject({ combo: 0 });
+  });
+});
+
+describe('upgrades in a round', () => {
+  it('highlights an on-topic thought and never a locked token when hints always fire', () => {
+    const round = start({ hintChance: 1 });
+    round.toggleToken(3);
+    round.startThinking();
+    const hinted = round.thinkOptions.filter((o) => o?.hinted);
+    expect(hinted.map((o) => o!.node)).toEqual(['sunlight']);
+    round.stopThinking();
+    expect(round.genOptions.some((o) => o?.hinted)).toBe(false);
+  });
+
+  it('offers one wrong token fewer with the sampler', () => {
+    const round = start({ trimBad: 1 });
+    round.toggleToken(3);
+    round.startThinking();
+    round.stopThinking();
+    expect(round.genOptions.filter((o) => o?.quality === 'bad').length).toBe(1);
+    expect(round.genOptions.filter((o) => o === null).length).toBe(1);
+  });
+
+  it('keeps the reaction timer running through a search', () => {
+    const round = start({ toolCharges: 1, capacity: 5 });
+    round.toggleToken(3);
+    round.toggleToken(4);
+    round.startThinking();
+    round.tick(5000);
+    round.useTool();
+    const pick = round.pickThought(round.thinkOptions.findIndex((o) => o !== null))!;
+    expect(pick.speed).toBe('slow');
+  });
+});
+
+describe('grading', () => {
+  it('gives a C to an answer made only of vague tokens, whatever its length', () => {
+    const six = level('six', 1, 'Test', '{a}', { a: ['a', 1, 'b'], b: ['b', 2] }, [
+      ['1', 'b', 'o1', 'x1', 'y1'],
+      ['2', 'b', 'o2', 'x2', 'y2'],
+      ['3', 'b', 'o3', 'x3', 'y3'],
+      ['4', 'b', 'o4', 'x4', 'y4'],
+      ['5', 'b', 'o5', 'x5', 'y5'],
+      ['6', 'b', 'o6', 'x6', 'y6'],
+    ]);
+    const round = new Round(six, cfg, mulberry32(3));
+    round.toggleToken(0);
+    round.startThinking();
+    round.stopThinking();
+    for (let i = 0; i < 6; i++) say(round, 'ok');
+    expect(round.result().quality).toBe(0.4);
+    expect(round.result().grade).toBe('C');
+  });
+
+  it('withholds the time bonus below a B', () => {
+    const round = start();
+    round.toggleToken(3);
+    round.startThinking();
+    round.stopThinking();
+    say(round, 'ok');
+    say(round, 'ok');
+    expect(round.result().timeBonus).toBe(0);
+  });
+
+  it('maps quality to grades at each boundary', () => {
+    const grades = [0, 0.2, 0.4, 0.6, 0.8, 1].map((q) => gradeFor(q, 0));
+    expect(grades).toEqual(['F', 'D', 'C', 'B', 'A', 'S']);
+  });
+
   it('caps the grade when the answer contains a wrong fact', () => {
     expect(gradeFor(0.85, 0)).toBe('A');
     expect(gradeFor(0.85, 1)).toBe('B');
+  });
+});
+
+describe('level builder', () => {
+  it('reads seed words with punctuation and explicit ids', () => {
+    const built = level('b', 1, 'Test', "Is '{Sky}' {12:twelve}?", { sky: ['sky', 1], twelve: ['12', 1] }, []);
+    expect(built.prompt).toEqual([{ text: 'Is' }, { text: "'Sky'", seed: 'sky' }, { text: '12?', seed: 'twelve' }]);
+  });
+
+  it('rejects links to concepts that do not exist', () => {
+    expect(() => level('b', 1, 'Test', '{a}', { a: ['a', 1, 'nope'] }, [])).toThrow(/unknown concept "nope"/);
   });
 });

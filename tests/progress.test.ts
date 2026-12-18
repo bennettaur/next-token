@@ -1,16 +1,77 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEVELS } from '../src/content/levels';
 import {
+  applyReward,
   buy,
   drawSession,
+  loadSave,
   modelLevel,
   newSave,
+  rewardFor,
   roundConfig,
   SESSION_LENGTH,
   unlockedTier,
   UPGRADES,
 } from '../src/game/progress';
 import { mulberry32 } from '../src/game/rng';
+import type { RoundResult } from '../src/game/round';
+
+const resultWith = (over: Partial<RoundResult>): RoundResult => ({
+  output: [],
+  quality: 1,
+  grade: 'S',
+  score: 2000,
+  timeBonus: 0,
+  maxCombo: 0,
+  hallucinations: 0,
+  missed: [],
+  wasted: [],
+  ...over,
+});
+
+describe('rewards', () => {
+  it('pays more for better grades and for fine-tuning', () => {
+    const save = newSave();
+    expect(rewardFor(resultWith({ grade: 'S' }), save)).toEqual({ credits: 150, xp: 200 });
+    expect(rewardFor(resultWith({ grade: 'B' }), save).credits).toBe(100);
+    save.upgrades.finetune = 2;
+    expect(rewardFor(resultWith({ grade: 'B' }), save).credits).toBe(120);
+  });
+
+  it('never pays less than 5 credits', () => {
+    expect(rewardFor(resultWith({ grade: 'F', score: 0 }), newSave()).credits).toBe(5);
+  });
+
+  it('adds the reward to the save', () => {
+    const save = newSave();
+    applyReward(save, { credits: 150, xp: 200 });
+    expect(save).toMatchObject({ credits: 150, xp: 200 });
+  });
+});
+
+describe('loadSave', () => {
+  const stored = (raw: string | null) => vi.stubGlobal('localStorage', { getItem: () => raw, setItem: () => {} });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('starts fresh when nothing is stored or the data is broken', () => {
+    stored(null);
+    expect(loadSave()).toEqual(newSave());
+    stored('{not json');
+    expect(loadSave()).toEqual(newSave());
+    stored('{"version":99,"credits":5}');
+    expect(loadSave()).toEqual(newSave());
+  });
+
+  it('keeps valid values and drops invalid ones', () => {
+    stored(JSON.stringify({ version: 1, credits: 320, xp: 1e300, sessions: 'many', upgrades: { ram: 2, gpu: 99, tools: -1 } }));
+    const save = loadSave();
+    expect(save.credits).toBe(320);
+    expect(save.sessions).toBe(0);
+    expect(save.upgrades).toMatchObject({ ram: 2, gpu: 4, tools: 0, experts: 0 });
+    // A huge xp value must still give a level without stalling.
+    expect(modelLevel(save.xp).level).toBeGreaterThan(1);
+  });
+});
 
 describe('progress', () => {
   it('levels up as xp grows', () => {

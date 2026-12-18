@@ -66,7 +66,7 @@ export class Sound {
   grade(grade: Grade): void {
     const good = grade === 'S' || grade === 'A' || grade === 'B';
     const steps = good ? [5, 7, 9, 10, 14] : [4, 2, 0];
-    const count = grade === 'S' ? 5 : good ? 3 : 3;
+    const count = grade === 'S' ? 5 : 3;
     steps.slice(0, count).forEach((step, i) => this.tone(noteHz(step), 0.3, 'triangle', 0.4, i * 0.11));
   }
 

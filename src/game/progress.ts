@@ -2,6 +2,9 @@ import { type Rng } from './rng';
 import type { Grade, RoundConfig, RoundResult } from './round';
 import { type Level, MAX_TIER } from './types';
 
+// Upper bound for saved counters, so a corrupt save cannot stall the level calculation.
+const MAX_SAVED_NUMBER = 1e9;
+
 export type UpgradeId = 'ram' | 'gpu' | 'experts' | 'tools' | 'sampler' | 'finetune';
 
 export interface UpgradeDef {
@@ -71,8 +74,6 @@ export interface Save {
   credits: number;
   xp: number;
   upgrades: Record<UpgradeId, number>;
-  /** Best grade earned per level id. */
-  best: Record<string, Grade>;
   sessions: number;
   muted: boolean;
 }
@@ -85,23 +86,34 @@ export function newSave(): Save {
     credits: 0,
     xp: 0,
     upgrades: { ram: 0, gpu: 0, experts: 0, tools: 0, sampler: 0, finetune: 0 },
-    best: {},
     sessions: 0,
     muted: false,
   };
 }
 
+function wholeNumber(value: unknown, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.min(max, Math.max(0, Math.floor(value)));
+}
+
+/** Reads the save, keeping only values that are valid. Anything else falls back to a fresh save's value. */
 export function loadSave(): Save {
+  const save = newSave();
   try {
     const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return newSave();
-    const parsed = JSON.parse(raw) as Partial<Save>;
-    if (parsed.version !== 1) return newSave();
-    const fresh = newSave();
-    return { ...fresh, ...parsed, upgrades: { ...fresh.upgrades, ...parsed.upgrades } };
+    const parsed = raw ? (JSON.parse(raw) as Partial<Save> | null) : null;
+    if (!parsed || parsed.version !== 1) return save;
+    save.credits = wholeNumber(parsed.credits, MAX_SAVED_NUMBER);
+    save.xp = wholeNumber(parsed.xp, MAX_SAVED_NUMBER);
+    save.sessions = wholeNumber(parsed.sessions, MAX_SAVED_NUMBER);
+    save.muted = parsed.muted === true;
+    for (const def of UPGRADES) {
+      save.upgrades[def.id] = wholeNumber(parsed.upgrades?.[def.id], def.costs.length);
+    }
   } catch {
-    return newSave();
+    // Unreadable storage or broken JSON: start fresh.
   }
+  return save;
 }
 
 export function storeSave(save: Save): void {
@@ -140,7 +152,7 @@ export function unlockedTier(level: number): number {
 }
 
 /** Seconds a skilled player needs: reading the prompt, finding the concepts, writing the answer. */
-export function parSeconds(level: Level): number {
+function parSeconds(level: Level): number {
   const needed = new Set(level.answer.flatMap((slot) => slot.needs)).size;
   return 12 + 0.45 * level.prompt.length + 3.2 * level.answer.length + 1.3 * needed;
 }
@@ -172,7 +184,6 @@ export function drawSession(levels: Level[], modelLvl: number, rng: Rng): Level[
 }
 
 const GRADE_MULT: Record<Grade, number> = { S: 1.5, A: 1.2, B: 1, C: 0.7, D: 0.4, F: 0.2 };
-const GRADE_ORDER: Grade[] = ['F', 'D', 'C', 'B', 'A', 'S'];
 
 export interface Reward {
   credits: number;
@@ -187,11 +198,7 @@ export function rewardFor(result: RoundResult, save: Save): Reward {
   };
 }
 
-export function applyReward(save: Save, level: Level, result: RoundResult, reward: Reward): void {
+export function applyReward(save: Save, reward: Reward): void {
   save.credits += reward.credits;
   save.xp += reward.xp;
-  const previous = save.best[level.id];
-  if (!previous || GRADE_ORDER.indexOf(result.grade) > GRADE_ORDER.indexOf(previous)) {
-    save.best[level.id] = result.grade;
-  }
 }

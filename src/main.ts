@@ -47,8 +47,13 @@ window.addEventListener('pointerdown', () => sound.unlock());
 window.addEventListener('keydown', (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   sound.unlock();
-  // Stop the page from scrolling and focused buttons from firing a second time.
-  if (event.key === ' ' || event.key === 'Enter' || event.key.startsWith('Arrow')) event.preventDefault();
+  const activates = event.key === ' ' || event.key === 'Enter';
+  // A button focused with Tab handles its own Enter and Space.
+  if (activates && event.target instanceof HTMLButtonElement) return;
+  // Stop the page from scrolling.
+  if (activates || event.key.startsWith('Arrow')) event.preventDefault();
+  // A held key must not pick every card that drops or buy an upgrade many times.
+  if (event.repeat) return;
   if (event.key.toLowerCase() === 'm') toggleMute();
   else current?.onKey?.(event);
 });

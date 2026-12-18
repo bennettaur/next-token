@@ -51,6 +51,9 @@ const MILESTONES: Record<number, string> = {
 // Combo at which the music and background reach full intensity.
 const FULL_HEAT_COMBO = 15;
 const RESULT_DELAY_MS = 900;
+// Lane input is ignored this long after a phase change, so a key aimed at a thought cannot pick a token.
+const PHASE_LOCK_MS = 350;
+const LOW_TIME_MS = 8000;
 
 /** Stable fake token id, shown under each prompt word for flavour. */
 function tokenId(text: string): number {
@@ -65,6 +68,8 @@ export function playScreen(app: App, session: Session): Screen {
   let cursor = Math.max(0, level.prompt.findIndex((t) => t.seed));
   let seenRev = -1;
   let seenPhase: Phase = 'load';
+  let lanesLockedUntil = 0;
+  let shownClock = '';
   let resultTimer: number | null = null;
 
   const clockFill = h('div', { class: 'clock-fill' });
@@ -243,15 +248,16 @@ export function playScreen(app: App, session: Session): Screen {
   }
 
   function toggle(index: number): void {
-    if (round.phase !== 'load') return;
+    const before = round.rev;
     round.toggleToken(index);
-    app.sound.blip();
+    if (round.rev !== before) app.sound.blip();
   }
 
   function pick(lane: number): void {
     // Feedback floats up from the top edge of the lane, clear of the next card's text.
     const laneBox = lanesEl.children[lane].getBoundingClientRect();
     const at = { x: laneBox.left + laneBox.width / 2, y: laneBox.top };
+    if (round.phase !== seenPhase || performance.now() < lanesLockedUntil) return;
     const outcome = round.phase === 'think' ? round.pickThought(lane) : round.pickToken(lane);
     if (!outcome) return;
     const color = OUTCOME_COLOR[outcome.kind];
@@ -287,6 +293,7 @@ export function playScreen(app: App, session: Session): Screen {
   }
 
   function onPhaseChange(): void {
+    lanesLockedUntil = performance.now() + PHASE_LOCK_MS;
     if (round.phase === 'think') app.sound.startBeat();
     if (round.phase === 'think' || round.phase === 'generate') {
       banner(PHASE_TITLE[round.phase]);
@@ -299,7 +306,7 @@ export function playScreen(app: App, session: Session): Screen {
     app.sound.stopBeat();
     const result = round.result();
     const reward = rewardFor(result, app.save);
-    applyReward(app.save, level, result, reward);
+    applyReward(app.save, reward);
     session.entries.push({ level, result, reward });
     if (session.index + 1 >= session.levels.length) app.save.sessions++;
     app.persist();
@@ -323,13 +330,18 @@ export function playScreen(app: App, session: Session): Screen {
       }
       const fraction = round.timeLeft / round.cfg.timeMs;
       clockFill.style.width = fraction * 100 + '%';
-      clockText.textContent = (round.timeLeft / 1000).toFixed(1) + 's';
-      el.classList.toggle('low-time', round.timeLeft < 8000);
+      const clock = (round.timeLeft / 1000).toFixed(1) + 's';
+      if (clock !== shownClock) {
+        shownClock = clock;
+        clockText.textContent = clock;
+      }
+      el.classList.toggle('low-time', round.timeLeft < LOW_TIME_MS);
       clockMark.classList.toggle('hidden', round.phase === 'generate' || round.phase === 'done');
     },
     onKey(event) {
       const key = event.key.toLowerCase();
-      if (key === 'escape') {
+      // Once the round is done its reward is saved, so the result screen must still show.
+      if (key === 'escape' && round.phase !== 'done') {
         app.show(hubScreen(app));
         return;
       }

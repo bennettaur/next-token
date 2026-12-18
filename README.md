@@ -28,8 +28,9 @@ vague one.
 | --- | --- |
 | `D` `F` `J` `K` or `←` `↓` `↑` `→` | Pick a lane |
 | `←` `→`, `Space`, `1`-`9` | Move and toggle prompt words while loading |
-| `Enter` | Start thinking, or continue |
-| `Space` | Stop thinking and answer now |
+| `Enter` | Start a session, start thinking, or continue |
+| `Space` | Stop thinking and answer now (think phase) |
+| `1`-`6` | Buy an upgrade (in the lab) |
 | `Q` | Call `search()` (needs the Tool calls upgrade) |
 | `M` | Mute |
 | `Esc` | Quit to the lab |
@@ -58,6 +59,9 @@ of labelled concepts. The game keeps the parts that carry over: text becomes
 tokens, context is limited, thinking first makes better answers, output comes one
 token at a time, and missing information leads to vague or made-up answers.
 
+The numbers under each prompt word are decoration. Real token ids come from a
+tokenizer's vocabulary, and one word is often several tokens.
+
 ## Development
 
 ```sh
@@ -71,14 +75,15 @@ Code layout:
 
 - `src/game/` holds the rules: one request (`round.ts`) and saves, upgrades and
   session picking (`progress.ts`). It has no DOM code, so it is unit tested.
-- `src/content/levels.ts` holds the prompts. Each one has a small concept graph
-  and an answer made of steps. `tests/levels.test.ts` checks that every prompt
+- `src/content/levels.ts` holds the prompts, grouped by tier. Each one has a
+  small concept graph and an answer made of steps, built by `level()` in
+  `src/content/build.ts`. `tests/levels.test.ts` checks that every prompt
   can be answered perfectly.
 - `src/ui/` holds the screens, the background canvas and the synthesised sound.
 
 ### Adding a prompt
 
-Add a `level(...)` call to `src/content/levels.ts`:
+Add a `level(...)` call to the array for its tier in `src/content/levels.ts`:
 
 - In the prompt text, `{word}` marks a word that activates the concept with the
   same lowercase id. `{word:id}` names the concept explicitly.

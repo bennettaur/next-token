@@ -1,6 +1,6 @@
 :root {
   --bg: #070812;
-  --panel: rgba(20, 24, 48, 0.72);
+  --panel: rgba(18, 22, 44, 0.86);
   --line: rgba(140, 160, 255, 0.18);
   --text: #e6e9ff;
   --dim: #8a90b8;
@@ -139,7 +139,6 @@ button {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
 }
 
 .model-name {
@@ -407,7 +406,6 @@ footer {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
 }
 
 .panel > small {

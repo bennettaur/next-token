@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/content/levels';
-import { BASE_CONTEXT, SESSION_LENGTH, UPGRADES } from '../src/game/progress';
+import { BASE_CONTEXT, newSave, roundConfig, SESSION_LENGTH, UPGRADES } from '../src/game/progress';
 import type { Level, NodeId } from '../src/game/types';
 
 const neededNodes = (level: Level) => new Set(level.answer.flatMap((slot) => slot.needs));
@@ -50,8 +50,9 @@ describe('level content', () => {
     expect(LEVELS.filter((l) => l.tier === 1).length).toBeGreaterThanOrEqual(SESSION_LENGTH);
   });
 
-  const ram = UPGRADES.find((u) => u.id === 'ram')!;
-  const maxContext = BASE_CONTEXT + 2 * ram.costs.length;
+  const maxed = newSave();
+  maxed.upgrades.ram = UPGRADES.find((u) => u.id === 'ram')!.costs.length;
+  const maxContext = roundConfig(maxed, LEVELS[0]).capacity;
 
   for (const level of LEVELS) {
     describe(level.id, () => {
