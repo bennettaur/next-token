@@ -71,6 +71,10 @@ bun run test       # unit tests
 bun run build      # typecheck, then build static files into dist/
 ```
 
+Every push to `main` runs the tests and deploys `dist/` to GitHub Pages at
+<https://bennettaur.github.io/next-token/>. The repo's Pages source has to be set
+to "GitHub Actions" (Settings → Pages).
+
 Code layout:
 
 - `src/game/` holds the rules: one request (`round.ts`) and saves, upgrades and
